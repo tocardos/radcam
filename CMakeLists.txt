@@ -5,8 +5,17 @@ set(CMAKE_CXX_STANDARD 17)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(LIBCAMERA REQUIRED libcamera)
 
-set(CAMLITE_DIR "/home/django/development/cam/libcamlite/build")
-set(CAMLITE_INCLUDE "/home/django/development/cam/libcamlite/src")
+
+
+
+# Portable libcamlite paths — override on CLI via -DCAMLITE_ROOT=/path/to/libcamlite
+set(CAMLITE_ROOT "${CMAKE_SOURCE_DIR}/../libcamlite"
+    CACHE PATH "Path to libcamlite repository root")
+
+set(CAMLITE_INCLUDE "${CAMLITE_ROOT}/src"
+    CACHE PATH "Path to libcamlite headers")
+set(CAMLITE_DIR "${CAMLITE_ROOT}/build")
+
 
 # TFLite — adjust path to where you installed it
 find_library(TFLITE_LIB tensorflow-lite PATHS /usr/local/lib)
