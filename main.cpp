@@ -13,6 +13,7 @@
 #include <ctime>
 #include <memory>
 #include <string>
+#include <cstdlib>
 
 #include "config.h"
 #include "preroll_buffer.h"
@@ -101,11 +102,48 @@ static void startRecording() {
     std::cout << "[Rec] Recording started: " << g_rec_path << "\n";
 }
 
+static void remuxH264ToMp4Async(std::string h264_path) {
+    std::thread([h264_path = std::move(h264_path)]() {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        if (!fs::exists(h264_path, ec) || fs::file_size(h264_path, ec) == 0) {
+            std::cerr << "[Rec] Skipping remux, empty or missing file: " << h264_path << "\n";
+            return;
+        }
+
+        fs::path p(h264_path);
+        fs::path mp4_path = p;
+        mp4_path.replace_extension(".mp4");
+
+        std::ostringstream cmd;
+        cmd << "ffmpeg -y -loglevel error -fflags +genpts -r " << CAM_FPS
+            << " -i \"" << p.string() << "\""
+            << " -c:v copy -movflags frag_keyframe+empty_moov "
+            << "\"" << mp4_path.string() << "\"";
+
+        int rc = std::system(cmd.str().c_str());
+        if (rc == 0 && fs::exists(mp4_path, ec) && fs::file_size(mp4_path, ec) > 0) {
+            fs::remove(p, ec);
+            std::cout << "[Rec] Remuxed to playable MP4: " << mp4_path.string() << "\n";
+        } else {
+            std::cerr << "[Rec] ffmpeg remux failed (rc=" << rc
+                      << "), keeping raw file: " << p.string() << "\n";
+        }
+    }).detach();
+}
+
 static void stopRecording() {
-    std::lock_guard<std::mutex> lock(g_rec_mutex);
-    if (g_rec_file.is_open()) {
-        g_rec_file.close();
-        std::cout << "[Rec] Stopped: " << g_rec_path << "\n";
+    std::string finished_path;
+    {
+        std::lock_guard<std::mutex> lock(g_rec_mutex);
+        if (g_rec_file.is_open()) {
+            g_rec_file.close();
+            finished_path = g_rec_path;
+            std::cout << "[Rec] Stopped: " << g_rec_path << "\n";
+        }
+    }
+    if (!finished_path.empty()) {
+        remuxH264ToMp4Async(std::move(finished_path));
     }
 }
 
